@@ -22,7 +22,6 @@ from modbus_connection.tmodbus import ModbusConnection
 
 from kermi_xcenter_modbus import DEFAULT_UNIT_IDS, KermiXCenter
 
-
 async def main() -> None:
     connection = ModbusConnection(ModbusTcpParams(host="192.168.1.50", port=502))
     try:
@@ -39,7 +38,6 @@ async def main() -> None:
             print("Hot water:", xcenter.storage_hot_water.hot_water.temperature_actual)
     finally:
         await connection.close()
-
 
 asyncio.run(main())
 ```
@@ -218,15 +216,5 @@ This project reuses substantial material from other projects. See
   (Apache-2.0).
 - Register numbers, names, ranges and defaults come from Kermi's
   *Kurzanleitung – Einbindung in externe Systeme* (D00028482/05-2024).
-
-**No code** is taken from the other Kermi projects that exist
-([py-kermi-xcenter](https://github.com/jr42/py-kermi-xcenter), the
-[openHAB binding](https://www.openhab.org/addons/bindings/modbus.kermi/),
-[kermi-ha-bridge](https://github.com/m-zenker/kermi-ha-bridge)); they were read
-while researching the interface, nothing more.
-
-Not affiliated with, endorsed by, or supported by Kermi GmbH. "Kermi" and
-"x-center" are trademarks of their respective owner, used only to identify the
-equipment this software talks to.
 
 Licensed under the Apache License 2.0 — see [LICENSE](LICENSE).
