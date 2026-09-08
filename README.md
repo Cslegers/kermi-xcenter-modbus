@@ -177,7 +177,7 @@ register.
 ## Documentation, development and contribution guidelines
 
 ```bash
-git clone https://github.com/slegerscm-ops/kermi-xcenter-modbus
+git clone https://github.com/Cslegers/kermi-xcenter-modbus
 cd kermi-xcenter-modbus
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[cli]" pytest pytest-asyncio ruff

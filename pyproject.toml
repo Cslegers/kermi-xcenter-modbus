@@ -30,7 +30,7 @@ dependencies = ["modbus-connection>=4.11,<5"]
 cli = ["modbus-connection[tmodbus]>=4.11,<5"]
 
 [project.urls]
-Homepage = "https://github.com/slegerscm-ops/kermi-xcenter-modbus"
+Homepage = "https://github.com/Cslegers/kermi-xcenter-modbus"
 
 [dependency-groups]
 dev = [
