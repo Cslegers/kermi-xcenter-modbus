@@ -1,5 +1,9 @@
 # `kermi-xcenter-modbus` Python library
 
+> **Not an official Kermi library.** Independent and community-built, **not
+> affiliated with, endorsed by, or supported by Kermi GmbH**. It writes to a
+> heat pump; use it at your own risk.
+
 An async Python library for Kermi x-center heat pump controllers, speaking
 Modbus TCP or RTU. It maps the controller's registers onto typed Python
 attributes, reads a whole installation in a handful of block reads, and carries
@@ -86,10 +90,17 @@ lists what answered.
 
 ### Enabling the interface
 
-**Modbus is off until the manufacturer turns it on.** The integration guide is
-explicit that release and configuration of the interface is done by the
-manufacturer, so contact Kermi support before expecting any of this to
-respond. Requires interface module firmware v1.6.1.66 or later.
+**The manufacturer has to switch two things on, and they are separate
+requests.**
+
+1. **The Modbus interface.** The integration guide is explicit that release and
+   configuration of the interface is done by the manufacturer. Without it,
+   nothing responds.
+2. **The excess-solar / PV modulation function.** Enabling Modbus does not
+   enable this. It is released separately per installation, and it is what makes
+   the photovoltaic feed-in device address exist.
+
+Requires interface module firmware v1.6.1.66 or later.
 
 - **Modbus TCP** — port 502. A static address is worth setting; the interface
   module takes a DHCP lease by default and its address can move after a power
@@ -99,10 +110,12 @@ respond. Requires interface module firmware v1.6.1.66 or later.
 
 ### The photovoltaic feed-in module
 
-Device address 2 is **not in the manufacturer's integration guide**. It is
-enabled per installation on request, and carries a single register: write the
-current solar surplus to it and the controller modulates the heat pump against
-it. Where it has not been enabled, `xcenter.pv_feed` is simply `None`.
+Device address 2 is **not in the manufacturer's integration guide**. It exists
+only where the manufacturer has released the excess-solar function for the
+installation — a separate request from enabling Modbus — and carries a single
+register: write the current solar surplus to it and the controller modulates the
+heat pump against it. Where it has not been enabled, `xcenter.pv_feed` is simply
+`None`.
 
 Its value is **whole watts** — write 3500 to offer 3500 W. Note that the
 controller's scaling is not uniform: temperatures, coefficients of performance
@@ -191,8 +204,29 @@ Register map changes should cite the manufacturer document and section they
 come from, and anything confirmed against real hardware belongs in
 `docs/register-verification.md` with the reading that confirmed it.
 
-Register numbers, names, ranges and defaults are taken from Kermi's
-*Kurzanleitung – Einbindung in externe Systeme* (D00028482/05-2024).
-This project is not affiliated with, endorsed by, or supported by Kermi GmbH.
+### Credits
+
+This project reuses substantial material from other projects. See
+[NOTICE.md](NOTICE.md) for the full list and their licence terms. In summary:
+
+- The project layout, the metadata-carrying field wrappers, and the CI and
+  helper scripts are modelled on — and in places copied from —
+  [Tom-Bom-badil/trovis-modbus](https://github.com/Tom-Bom-badil/trovis-modbus)
+  (Apache-2.0), the reference implementation named in the `modbus-connection`
+  documentation. The register map and device classes are this project's own.
+- Built on [`modbus-connection`](https://github.com/home-assistant-libs/modbus-connection)
+  (Apache-2.0).
+- Register numbers, names, ranges and defaults come from Kermi's
+  *Kurzanleitung – Einbindung in externe Systeme* (D00028482/05-2024).
+
+**No code** is taken from the other Kermi projects that exist
+([py-kermi-xcenter](https://github.com/jr42/py-kermi-xcenter), the
+[openHAB binding](https://www.openhab.org/addons/bindings/modbus.kermi/),
+[kermi-ha-bridge](https://github.com/m-zenker/kermi-ha-bridge)); they were read
+while researching the interface, nothing more.
+
+Not affiliated with, endorsed by, or supported by Kermi GmbH. "Kermi" and
+"x-center" are trademarks of their respective owner, used only to identify the
+equipment this software talks to.
 
 Licensed under the Apache License 2.0 — see [LICENSE](LICENSE).
