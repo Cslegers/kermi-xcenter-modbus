@@ -104,10 +104,10 @@ enabled per installation on request, and carries a single register: write the
 current solar surplus to it and the controller modulates the heat pump against
 it. Where it has not been enabled, `xcenter.pv_feed` is simply `None`.
 
-Its scaling is not documented and is currently modelled as tenths of a watt, to
-match the manufacturer's own Loxone template for the comparable register on the
-heat pump. Confirm this on your own installation before relying on the absolute
-value — see [`docs/register-verification.md`](docs/register-verification.md).
+Its value is **whole watts** — write 3500 to offer 3500 W. Note that the
+controller's scaling is not uniform: temperatures, coefficients of performance
+and kilowatt figures are tenths, while watt figures are whole numbers. See
+[`docs/register-verification.md`](docs/register-verification.md).
 
 ## Data provided by the library
 

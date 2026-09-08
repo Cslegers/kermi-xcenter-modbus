@@ -29,13 +29,17 @@ async def test_reads_the_current_surplus(pv_feed_unit: MockModbusUnit) -> None:
     assert component.surplus_power == pytest.approx(0.0)
 
 
-async def test_writes_surplus(pv_feed_unit: MockModbusUnit) -> None:
+async def test_writes_surplus_as_whole_watts(pv_feed_unit: MockModbusUnit) -> None:
+    """3500 means 3500 W: the register is whole watts, not tenths."""
     component = PvFeed(pv_feed_unit)
     await component.async_update()
 
-    await component.async_set_surplus(1500)
+    await component.async_set_surplus(3500)
 
-    assert pv_feed_unit.holding[1] == 15000
+    assert pv_feed_unit.holding[1] == 3500
+
+    await component.async_update()
+    assert component.surplus_power == 3500
 
 
 async def test_rejects_a_negative_surplus(pv_feed_unit: MockModbusUnit) -> None:
@@ -46,15 +50,27 @@ async def test_rejects_a_negative_surplus(pv_feed_unit: MockModbusUnit) -> None:
         await component.async_set_surplus(-1)
 
 
+async def test_accepts_a_surplus_a_tenths_scale_would_have_rejected(
+    pv_feed_unit: MockModbusUnit,
+) -> None:
+    """A 10 kW surplus fits: whole watts reach 65535, tenths would stop at 6553.5."""
+    component = PvFeed(pv_feed_unit)
+    await component.async_update()
+
+    await component.async_set_surplus(10_000)
+
+    assert pv_feed_unit.holding[1] == 10_000
+
+
 async def test_rejects_a_surplus_beyond_the_register(
     pv_feed_unit: MockModbusUnit,
 ) -> None:
-    """At tenths of a watt an unsigned register tops out at 6553.5 W."""
+    """An unsigned word tops out at 65535 W."""
     component = PvFeed(pv_feed_unit)
     await component.async_update()
 
     with pytest.raises(ValueError, match="above the documented maximum"):
-        await component.async_set_surplus(10_000)
+        await component.async_set_surplus(70_000)
 
 
 def test_is_flagged_as_undocumented() -> None:

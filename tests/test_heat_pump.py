@@ -137,6 +137,17 @@ async def test_pv_setpoints_scale_by_a_tenth(heat_pump_unit: MockModbusUnit) -> 
     assert component.hot_water_setpoint == pytest.approx(55.0)
 
 
+async def test_pv_power_is_whole_watts(heat_pump_unit: MockModbusUnit) -> None:
+    """Watts are whole numbers here, while the setpoints beside them are tenths."""
+    heat_pump_unit.holding[301] = 3500
+
+    component = PvModulation(heat_pump_unit)
+    await component.async_update()
+
+    assert component.power == 3500
+    assert component.heating_setpoint == pytest.approx(40.0)
+
+
 async def test_pv_setpoint_is_writable(heat_pump_unit: MockModbusUnit) -> None:
     component = PvModulation(heat_pump_unit)
     await component.async_update()

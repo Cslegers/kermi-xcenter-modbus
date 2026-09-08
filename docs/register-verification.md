@@ -128,33 +128,38 @@ manufacturer's support desk described when enabling it:
 > "ich habe für die Leistungsübermittlung zur PV-Modulation folgende Adresse
 > freigegeben: Port 502 Geräteadresse 2 Adresse 1"
 
+### Watt registers are whole numbers; temperatures and kilowatts are tenths
+
+The scaling rule across this controller is not uniform, and the split is by
+unit rather than by register block:
+
+| Quantity | Scaling | Evidence |
+| --- | --- | --- |
+| Temperatures (°C) | 1/10 | documented defaults decode exactly |
+| Coefficients of performance | 1/10 | Loxone template, consistent readings |
+| Power in kilowatts | 1/10 | Loxone template |
+| Run times (h) | 1/10 | controller web interface |
+| **Power in watts** | **1** | the installation's own working writer |
+
+So on unit 40 the photovoltaic block splits: register 301 is whole watts, while
+registers 302 and 303 beside it are tenths of a degree. That looked like an
+inconsistency in the manufacturer's map until the rule above emerged; it is
+simply watts against temperatures.
+
+The feed-in register (unit 2, register 1) is whole watts on the same evidence:
+the installation this was developed against writes 3500 to mean 3500 W, and the
+heat pump modulates correctly against it.
+
+Register 301 on unit 40 is not separately confirmed — it read 0 throughout —
+but it carries the same quantity in the same units as the feed-in register, so
+it is read the same way.
+
 ## Not yet confirmed
 
-### Feed-in register scaling (unit 2, register 1)
+### Storage and universal module run time counters
 
-Modelled as tenths of a watt, matching the manufacturer's Loxone template for
-the comparable register on the heat pump (unit 40, register 301).
-
-**This is the least trustworthy assumption in the library.** Two reasons:
-
-1. It reads 0 whenever no surplus is being offered, which the installation
-   owner confirms is correct, so a read gives nothing to calibrate against.
-2. The Loxone template is now known to be wrong about scaling elsewhere — it
-   maps the run time counters 1:1 and they are 1/10 — so its word alone is not
-   evidence.
-
-The decisive evidence would be an existing working writer. On the installation
-this was developed against, other automations already write surplus to this
-register through Home Assistant's Modbus integration; whether they pass raw
-watts or tenths of a watt settles it. If they write raw watts and the heat pump
-modulates correctly, this field should be scale 1, not 1/10.
-
-**Until that is checked, a value written here may be off by a factor of ten.**
-
-### Photovoltaic power (unit 40, register 301) scaling
-
-Same uncertainty and same reasoning: 1/10 per the Loxone template, read 0 in
-standby. The manufacturer's own template is internally inconsistent here — it
-declares 1/10 for reads of 301-303 and 1:1 for writes to the same registers —
-and the read side of that has since been shown correct for 302/303, which is
-why the read scaling is trusted over the write scaling.
+Scaled by 1/10, by the same reasoning as the heat pump's counters, which were
+confirmed against the controller's web interface. The storage counters
+themselves were not separately checked. To confirm, compare
+``storage_heating.operating_hours.circuit_pump`` against the circuit pump run
+time shown in the web interface.
