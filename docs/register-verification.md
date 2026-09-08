@@ -94,6 +94,32 @@ heat pump (unit 40, register 3) matches the one read from the storage module
 -999.9 °C, and every enum resolves to a documented member. A full read of the
 installation is 27 block reads in about half a second.
 
+### Run time counters scale by 1/10, contradicting both manufacturer sources
+
+This one is worth spelling out, because the documentation is wrong.
+
+The Loxone template maps registers 150-152 one-to-one, and the guide documents
+the sibling counters on the storage module with a range of 0-65535 h. Both
+imply whole hours. The controller's own web interface says otherwise:
+
+| Register | Raw | Web interface | Decoded |
+| --- | --- | --- | --- |
+| 150 fan | 50179 | "5018 h" | 5017.9 h |
+| 151 storage tank charging pump | 59748 | "5974.9 h" | 5974.8 h |
+| 152 compressor | 49898 | "4989.8 h" | 4989.8 h |
+
+Register 152 matches to the decimal. The remaining tenth on 151 is the counter
+advancing between the two reads.
+
+The counters must also be read **unsigned**: all three raw values exceed 32767
+and would otherwise decode negative.
+
+The 0-65535 in the guide is therefore the *raw* register range, not the range
+of the value — which is why the bounds on these fields are marked as derived
+rather than documented. The same scaling is applied to the storage and
+universal module counters on the same reasoning; those were not separately
+checked against the web interface.
+
 ### The feed-in module serves exactly one register
 
 Unit 2 answers address 1 and refuses 0 and 2-5. That matches what the
@@ -107,14 +133,23 @@ manufacturer's support desk described when enabling it:
 ### Feed-in register scaling (unit 2, register 1)
 
 Modelled as tenths of a watt, matching the manufacturer's Loxone template for
-the comparable register on the heat pump (unit 40, register 301). Not verified:
-the register read 0 while the heat pump was in standby and nothing was writing
-to it, so there was no non-zero value to calibrate against.
+the comparable register on the heat pump (unit 40, register 301).
 
-To confirm on a live installation: write a known surplus, then read
-`heat_pump.pv_modulation.power` and check the controller display agrees.
+**This is the least trustworthy assumption in the library.** Two reasons:
 
-**Until this is confirmed, a value written here may be off by a factor of ten.**
+1. It reads 0 whenever no surplus is being offered, which the installation
+   owner confirms is correct, so a read gives nothing to calibrate against.
+2. The Loxone template is now known to be wrong about scaling elsewhere — it
+   maps the run time counters 1:1 and they are 1/10 — so its word alone is not
+   evidence.
+
+The decisive evidence would be an existing working writer. On the installation
+this was developed against, other automations already write surplus to this
+register through Home Assistant's Modbus integration; whether they pass raw
+watts or tenths of a watt settles it. If they write raw watts and the heat pump
+modulates correctly, this field should be scale 1, not 1/10.
+
+**Until that is checked, a value written here may be off by a factor of ten.**
 
 ### Photovoltaic power (unit 40, register 301) scaling
 
@@ -123,25 +158,3 @@ standby. The manufacturer's own template is internally inconsistent here — it
 declares 1/10 for reads of 301-303 and 1:1 for writes to the same registers —
 and the read side of that has since been shown correct for 302/303, which is
 why the read scaling is trusted over the write scaling.
-
-### Operating hours (unit 40, registers 150-152)
-
-Modelled as unsigned whole hours, scale 1. Two manufacturer sources agree: the
-Loxone template maps them 1:1, and the guide documents the sibling counters on
-the storage module as 0-65535 h.
-
-The values read do not obviously support that:
-
-| Register | Raw | As hours | If scaled 1/10 |
-| --- | --- | --- | --- |
-| 150 fan | 50179 | 50179 h (5.7 years continuous) | 5017.9 h |
-| 151 storage loading pump | 59748 | 59748 h (6.8 years continuous) | 5974.8 h |
-| 152 compressor | 49898 | 49898 h (5.7 years continuous) | 4989.8 h |
-
-They are certainly **unsigned** — read as signed they are negative, which no
-run time counter is. Whether they are whole hours is the open question: the
-scaled column looks far more like a heat pump a few years old, but that is
-plausibility, not evidence.
-
-**To settle it:** read the operating hours off the x-center display and compare
-against the raw values above.

@@ -92,14 +92,31 @@ async def test_power_scales_by_a_tenth(heat_pump_unit: MockModbusUnit) -> None:
     assert component.electrical_power == pytest.approx(1.3)
 
 
-async def test_operating_hours_are_unsigned(heat_pump_unit: MockModbusUnit) -> None:
-    """All three counters exceed 32767; read as signed they would go negative."""
+async def test_operating_hours_scale_by_a_tenth(
+    heat_pump_unit: MockModbusUnit,
+) -> None:
+    """The run time counters are tenths of an hour, not whole hours.
+
+    Both manufacturer sources say otherwise, so this is pinned against what the
+    controller's own web interface reported for the captured registers:
+
+        register 150 = 50179  ->  "5018 h"     (fan)
+        register 151 = 59748  ->  "5974.9 h"   (storage tank charging pump)
+        register 152 = 49898  ->  "4989.8 h"   (compressor)
+    """
     component = OperatingHours(heat_pump_unit)
     await component.async_update()
 
-    assert component.fan == 50179
-    assert component.storage_loading_pump == 59748
-    assert component.compressor == 49898
+    assert component.fan == pytest.approx(5017.9)
+    assert component.storage_loading_pump == pytest.approx(5974.8)
+    assert component.compressor == pytest.approx(4989.8)
+
+
+async def test_operating_hours_are_unsigned(heat_pump_unit: MockModbusUnit) -> None:
+    """All three raw counters exceed 32767; read as signed they would go negative."""
+    component = OperatingHours(heat_pump_unit)
+    await component.async_update()
+
     assert all(
         value > 0
         for value in (

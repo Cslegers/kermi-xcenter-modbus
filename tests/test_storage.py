@@ -102,8 +102,8 @@ async def test_run_time_counters(storage_heating_unit: MockModbusUnit) -> None:
     component = StorageHours(storage_heating_unit)
     await component.async_update()
 
-    assert component.circuit_pump == 23339
-    assert component.external_heat_generator == 301
+    assert component.circuit_pump == pytest.approx(2333.9)
+    assert component.external_heat_generator == pytest.approx(30.1)
 
 
 async def test_curve_offset_is_signed(storage_heating_unit: MockModbusUnit) -> None:

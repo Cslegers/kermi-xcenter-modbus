@@ -102,9 +102,10 @@ def test_writable_numbers_state_their_range() -> None:
 def test_derived_ranges_are_flagged_as_such() -> None:
     """Where the guide publishes no range, the bounds must not claim it does.
 
-    The manufacturer gives no minimum/maximum for the photovoltaic registers,
-    so their bounds are derived from the register width and from a comparable
-    documented setpoint. They still apply, but they are marked.
+    The manufacturer gives no usable minimum/maximum for the photovoltaic
+    registers, and the range it gives for the run time counters is the raw
+    range rather than the scaled one, so those bounds are derived from the
+    register width. They still apply, but they are marked.
     """
     derived = {
         f"{component.__name__}.{name}"
@@ -119,6 +120,12 @@ def test_derived_ranges_are_flagged_as_such() -> None:
         "PvModulation.heating_setpoint",
         "PvModulation.hot_water_setpoint",
         "PvFeed.surplus_power",
+        "OperatingHours.fan",
+        "OperatingHours.storage_loading_pump",
+        "OperatingHours.compressor",
+        "StorageHours.circuit_pump",
+        "StorageHours.external_heat_generator",
+        "UniversalHours.circuit_pump",
     }
 
 
