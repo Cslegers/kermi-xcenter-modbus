@@ -85,6 +85,15 @@ Two consequences, both handled in the library:
 The MBAP length field is still correct, so framing holds and the link recovers
 on its own; the next request succeeds without a reconnect.
 
+### The whole map decodes correctly end to end
+
+Reading the installation through `script/query.py` returns values that agree
+with each other and with the controller: the outdoor temperature read from the
+heat pump (unit 40, register 3) matches the one read from the storage module
+(unit 50, register 254), unfitted inputs come back as no value rather than
+-999.9 °C, and every enum resolves to a documented member. A full read of the
+installation is 27 block reads in about half a second.
+
 ### The feed-in module serves exactly one register
 
 Unit 2 answers address 1 and refuses 0 and 2-5. That matches what the
