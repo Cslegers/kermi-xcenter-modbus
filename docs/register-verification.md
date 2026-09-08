@@ -154,12 +154,21 @@ Register 301 on unit 40 is not separately confirmed — it read 0 throughout —
 but it carries the same quantity in the same units as the feed-in register, so
 it is read the same way.
 
-## Not yet confirmed
+## Accepted on plausibility
 
 ### Storage and universal module run time counters
 
-Scaled by 1/10, by the same reasoning as the heat pump's counters, which were
-confirmed against the controller's web interface. The storage counters
-themselves were not separately checked. To confirm, compare
-``storage_heating.operating_hours.circuit_pump`` against the circuit pump run
-time shown in the web interface.
+Scaled by 1/10, on two grounds: the heat pump's counters were confirmed to be
+1/10 against the web interface, and the resulting values are the plausible
+ones. Unit 50 register 300 reads raw 23340, which is 2334.0 h scaled against
+23340 h unscaled — the latter being 2.7 years of continuous pump running.
+
+This was **not** read off the web interface the way the heat pump's counters
+were; the installation owner judged 2334 h reasonable for the system's age. It
+is the same counter concept on the same controller, so the risk is low, but it
+is an inference rather than a measurement. To settle it properly, compare
+``storage_heating.operating_hours.circuit_pump`` against the heating circuit
+pump run time in the web interface.
+
+Nothing is written to these registers, so a wrong scaling here would misreport a
+display value and nothing more.
