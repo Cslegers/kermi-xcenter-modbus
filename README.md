@@ -1,0 +1,198 @@
+# `kermi-xcenter-modbus` Python library
+
+An async Python library for Kermi x-center heat pump controllers, speaking
+Modbus TCP or RTU. It maps the controller's registers onto typed Python
+attributes, reads a whole installation in a handful of block reads, and carries
+the manufacturer's own datasheet — names, ranges, defaults, units — alongside
+every value.
+
+Built on [`modbus-connection`](https://github.com/home-assistant-libs/modbus-connection),
+which supplies the protocol and the device-modelling framework. This library
+adds the Kermi register map on top of it.
+
+```python
+import asyncio
+
+from modbus_connection import ModbusTcpParams
+from modbus_connection.tmodbus import ModbusConnection
+
+from kermi_xcenter_modbus import DEFAULT_UNIT_IDS, KermiXCenter
+
+
+async def main() -> None:
+    connection = ModbusConnection(ModbusTcpParams(host="192.168.1.50", port=502))
+    try:
+        units = {uid: connection.for_unit(uid) for uid in DEFAULT_UNIT_IDS.values()}
+        xcenter = KermiXCenter(units)
+        await xcenter.async_update()
+
+        print("Modules found:", xcenter.modules)
+        print("Outdoor:", xcenter.heat_pump.energy_source.outdoor_temperature, "°C")
+        print("State:", xcenter.heat_pump.status.state)
+        print("COP:", xcenter.heat_pump.power.cop)
+
+        if xcenter.storage_hot_water is not None:
+            print("Hot water:", xcenter.storage_hot_water.hot_water.temperature_actual)
+    finally:
+        await connection.close()
+
+
+asyncio.run(main())
+```
+
+## Purpose and scope
+
+An x-center installation is not one Modbus device. It is several device
+addresses sharing a single link, each serving its own register map: the heat
+pump, one or two storage system modules, and optionally a heating circuit /
+universal module. The register numbers restart from 1 on each of them, so an
+address means nothing without the device address beside it.
+
+This library's job is to make that structure explicit and typed:
+
+- **One component per documented section.** The manufacturer's guide is
+  organised into blocks ("Energiequelle", "Leistung und Effizienz",
+  "Betriebsstunden", ...); each becomes a component that refreshes on its own.
+- **The model is the datasheet.** Every field carries the manufacturer's German
+  label, the section it came from, its documented range and default, and its
+  unit. Nothing needs a second table to stay in sync.
+- **Reads stay inside documented blocks.** Each component declares
+  `register_ranges`, so a block read never reaches into registers the
+  controller does not serve. This is not an optimisation — see
+  [Testing and validation](#testing-and-validation).
+- **Backend-neutral.** Components take a `ModbusUnit`, never a connection. The
+  caller owns the link and closes it, over whichever backend they prefer.
+
+It is a device library only. It does not own a connection, poll on a timer,
+cache to disk, or depend on any home automation platform.
+
+## Supported devices
+
+Developed against an **x-change dynamic pro** with an **x-center IFM**
+interface module. Other Kermi heat pumps using an x-center controller should
+work, as should the Bösch-branded equivalents.
+
+| Module | Device address | Component |
+| --- | --- | --- |
+| Heat pump | 40 | `HeatPump` |
+| Storage system module, heating | 50 | `StorageModule` |
+| Storage system module, hot water | 51 | `StorageModule` |
+| Heating circuit / universal module | 30 | `UniversalModule` |
+| Photovoltaic surplus feed-in | 2 | `PvFeed` |
+
+Which modules exist varies per installation. `KermiXCenter` probes for each one
+on its first update and leaves the absent ones as `None`; `xcenter.modules`
+lists what answered.
+
+### Enabling the interface
+
+**Modbus is off until the manufacturer turns it on.** The integration guide is
+explicit that release and configuration of the interface is done by the
+manufacturer, so contact Kermi support before expecting any of this to
+respond. Requires interface module firmware v1.6.1.66 or later.
+
+- **Modbus TCP** — port 502. A static address is worth setting; the interface
+  module takes a DHCP lease by default and its address can move after a power
+  cut.
+- **Modbus RTU** — terminal X2 (A / B / GND), 38400 baud, 8 data bits, no
+  parity, 1 stop bit.
+
+### The photovoltaic feed-in module
+
+Device address 2 is **not in the manufacturer's integration guide**. It is
+enabled per installation on request, and carries a single register: write the
+current solar surplus to it and the controller modulates the heat pump against
+it. Where it has not been enabled, `xcenter.pv_feed` is simply `None`.
+
+Its scaling is not documented and is currently modelled as tenths of a watt, to
+match the manufacturer's own Loxone template for the comparable register on the
+heat pump. Confirm this on your own installation before relying on the absolute
+value — see [`docs/register-verification.md`](docs/register-verification.md).
+
+## Data provided by the library
+
+Per module, grouped as the manufacturer groups it:
+
+**Heat pump (40)** — energy source inlet/outlet and outdoor temperatures; flow
+and return temperature and volumetric flow; coefficient of performance overall
+and per mode; thermal and electrical power overall and per mode; fan, storage
+pump and compressor run times; run state and the global alarm flag;
+photovoltaic modulation state, power and target temperatures.
+
+**Storage system modules (50/51)** — heating and cooling store temperatures and
+setpoints; hot water temperature, setpoint, constant setpoint and one-shot
+charge; a full heating circuit (state, temperatures, operating type, energy
+mode, curve offset, season override, summer/winter/cooling thresholds);
+external heat generator state and operating type for heating and hot water;
+four temperature inputs plus outdoor and averaged outdoor; pump and external
+generator run times.
+
+**Universal module (30)** — the same heating circuit block, four temperature
+inputs, and the circuit pump run time.
+
+**Photovoltaic feed-in (2)** — the surplus power register.
+
+Writable datapoints are marked as such and validated against the documented
+range before anything reaches the controller, so an out-of-range setpoint
+raises rather than being silently clamped by the device.
+
+Values that cannot currently be read come back as `None` rather than a
+sentinel: an unfitted temperature input reports `0xD8F1` (-999.9 °C), which the
+library decodes to `None`.
+
+## Testing and validation
+
+The test suite runs entirely against the in-memory mock backend that ships with
+`modbus-connection`, so no controller and no Modbus server is needed:
+
+```bash
+./script/run_checks.sh
+```
+
+That runs formatting, lint, a compile pass, the tests, and a package build —
+the same steps CI runs.
+
+Against real hardware, `script/query.py` reads an installation once and prints
+every value:
+
+```bash
+pip install "kermi-xcenter-modbus[cli]"
+python script/query.py --host 192.168.1.50
+```
+
+Findings from a real controller — including two behaviours that are not in the
+manufacturer's documentation — are recorded in
+[`docs/register-verification.md`](docs/register-verification.md). The one worth
+knowing up front:
+
+> When asked for a register it does not serve, the controller replies with the
+> normal function code, a byte count of 2, and no payload — a malformed
+> response rather than a Modbus exception. Detecting an absent module therefore
+> cannot rely on `IllegalDataAddressError`; use `async_module_present()`.
+
+That is also why every component declares `register_ranges`: a block read that
+strays outside a documented block fails the whole block, not just the stray
+register.
+
+## Documentation, development and contribution guidelines
+
+```bash
+git clone https://github.com/slegerscm-ops/kermi-xcenter-modbus
+cd kermi-xcenter-modbus
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[cli]" pytest pytest-asyncio ruff
+```
+
+- `./script/format_code.sh` applies safe lint fixes and formats.
+- `./script/run_checks.sh` runs everything CI runs.
+
+Work happens on `develop`; `main` only accepts pull requests from `develop`.
+Register map changes should cite the manufacturer document and section they
+come from, and anything confirmed against real hardware belongs in
+`docs/register-verification.md` with the reading that confirmed it.
+
+Register numbers, names, ranges and defaults are taken from Kermi's
+*Kurzanleitung – Einbindung in externe Systeme* (D00028482/05-2024).
+This project is not affiliated with, endorsed by, or supported by Kermi GmbH.
+
+Licensed under the Apache License 2.0 — see [LICENSE](LICENSE).

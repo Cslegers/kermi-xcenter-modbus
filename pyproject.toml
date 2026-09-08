@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kermi-xcenter-modbus"
+version = "0.0.0"
+description = "Read and control a Kermi x-center heat pump controller over Modbus."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [{ name = "kermi-xcenter-modbus contributors" }]
+keywords = ["modbus", "kermi", "x-center", "heat-pump", "heating"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Home Automation",
+]
+# Protocol + the device-modelling framework (modbus_connection.model). The
+# caller injects a ModbusUnit built from whichever backend they choose.
+dependencies = ["modbus-connection>=4.11,<5"]
+
+[project.optional-dependencies]
+# Concrete backend for script/query.py (pip install kermi-xcenter-modbus[cli]).
+cli = ["modbus-connection[tmodbus]>=4.11,<5"]
+
+[project.urls]
+Homepage = "https://github.com/slegerscm-ops/kermi-xcenter-modbus"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    # Tests run against the in-memory mock backend that ships with
+    # modbus-connection (its pytest plugin is auto-registered); no real
+    # controller or server is needed.
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kermi_xcenter_modbus"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+"script/*" = ["D"]
