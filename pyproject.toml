@@ -28,6 +28,8 @@ dependencies = ["modbus-connection>=4.11,<5"]
 [project.optional-dependencies]
 # Concrete backend for script/query.py (pip install kermi-xcenter-modbus[cli]).
 cli = ["modbus-connection[tmodbus]>=4.11,<5"]
+# The read-only web interface client (kermi_xcenter_modbus.web_client).
+web = ["aiohttp>=3.9,<4"]
 
 [project.urls]
 Homepage = "https://github.com/Cslegers/kermi-xcenter-modbus"
@@ -36,6 +38,8 @@ Homepage = "https://github.com/Cslegers/kermi-xcenter-modbus"
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    # The web client's tests run against a fake session, but import aiohttp.
+    "aiohttp>=3.9,<4",
     # Tests run against the in-memory mock backend that ships with
     # modbus-connection (its pytest plugin is auto-registered); no real
     # controller or server is needed.

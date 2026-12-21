@@ -9,7 +9,7 @@ cd "$ROOT_DIR"
 echo "==> Installing project dependencies"
 "$PYTHON_BIN" -m pip install \
     --root-user-action=ignore \
-    -e .
+    -e ".[web]"
 
 if ! "$PYTHON_BIN" -m ruff --version >/dev/null 2>&1; then
     echo "==> Installing Ruff"

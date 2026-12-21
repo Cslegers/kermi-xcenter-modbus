@@ -23,6 +23,48 @@ The register map, the device classes and the tests are this project's own work;
 no TROVIS register definitions or device logic were reused. The two controllers
 share nothing beyond speaking Modbus.
 
+## makerwolf/homeassistant-boesch
+
+`src/kermi_xcenter_modbus/web_client.py` reuses material from
+[makerwolf/homeassistant-boesch](https://github.com/makerwolf/homeassistant-boesch),
+a Home Assistant integration for the Bösch WANDA, which uses the same x-center
+controller. Taken from its `web_client.py` and `CLAUDE.md`:
+
+- the web API protocol: the login endpoint, sending the `XCenter` cookie by
+  hand, the HTML-instead-of-JSON session expiry, `Device/GetAllDevices` and its
+  `Address` field, and reading with `IgnoreErrors`;
+- the datapoint config IDs, which are firmware constants;
+- the value mappings of the heating mode, the compressor block state and the
+  global alarm flag.
+
+The client in this library is read-only and was written for it; it has no
+write path, refuses every endpoint but the three reads, and refuses the update
+page's datapoints. Used under the MIT License:
+
+```
+MIT License
+
+Copyright (c) 2026 Wolfgang Lienbacher
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Home Assistant
 
 Built on [`modbus-connection`](https://github.com/home-assistant-libs/modbus-connection)

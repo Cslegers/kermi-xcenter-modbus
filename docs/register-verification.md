@@ -172,3 +172,84 @@ pump run time in the web interface.
 
 Nothing is written to these registers, so a wrong scaling here would misreport a
 display value and nothing more.
+
+## Exposed as Home Assistant entities in v1 (21 Dec 2026)
+
+The integration's first analysis release adds read-only entities for storage
+module fields that had no entity of their own. The library change behind it is
+none: every register below was already read on every poll. What follows is
+how far each one is confirmed on the development installation.
+
+Two kinds of evidence are used. **Capture** is the register capture of this
+installation that the integration's tests are seeded from. **Live** is the
+integration's own climate and water heater entities on the same installation
+on 21 Dec 2026 around 09:44, which read the same registers through this
+library.
+
+| Unit | Register | Field | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| 50 | 150 | `heating_circuit.status` | capture 1 (Heizen); live `heating` while the heat pump state read `heating` | confirmed |
+| 51 | 150 | `heating_circuit.status` | capture 9 (Sicherheitszustand); live 0 (Aus) | decodes to documented members; meaning of 9 on an unused circuit not explained |
+| 50 | 151 | `heating_circuit.temperature_actual` | capture 460 = 46.0 °C; live 30.3 °C during heating | plausible flow temperature; not compared against the web interface |
+| 50 | 152 | `heating_circuit.setpoint` | capture 259 = 25.9 °C | **unverified**: not compared against the web interface's circuit setpoint |
+| 50/51 | 153 | `heating_circuit.operating_mode` | live `heating` (50) and `off` (51) agree with each circuit's status | confirmed |
+| 50/51 | 154 | `heating_circuit.operating_type` | capture 0 (Auto) on both | decodes; only one value seen |
+| 50/51 | 155 | `heating_circuit.energy_mode` | capture 2; live `normal` on both | confirmed |
+| 50/51 | 157 | `heating_circuit.season_selection` | capture 1 (50) and 0 (51); live `heat` (50) and `auto` (51) | confirmed |
+| 51 | 156, 158–161 | curve offset and thresholds of the hot water module's circuit | capture 0 and the documented defaults 180/160/220/200 | decode confirmed by the defaults; the circuit itself is unused |
+| 50/51 | 50/51 | `storage.cooling_temperature` / `cooling_setpoint` | capture 0 on both | **unverified**: the installation has no cooling store, so 0 says nothing |
+| 51 | 100 | `hot_water.temperature_actual` | capture 442 = 44.2 °C; live 48.4 °C | confirmed |
+| 51 | 101 | `hot_water.setpoint` | capture 480 = 48.0 °C, equal to the constant setpoint | confirmed while no one-shot charge runs; not seen during one |
+| 50/51 | 102 | `hot_water.constant_setpoint` | 480 = documented default 48 °C; live 48 | confirmed |
+| 50/51 | 103 | `hot_water.boost_active` | capture 0; live `performance` (no charge) | **unverified** for the "on" state: no one-shot charge was observed |
+| 50/51 | 104 | `hot_water.boost_setpoint` | 500 = documented default 50 °C | confirmed |
+| 50/51 | 200–203 | external heat generator state and mode | capture 0 on all four | **unverified**: no external heat generator is fitted, so only 0 has been seen |
+| 50 | 254 | `sensors.outdoor_temperature` | capture 215 = 21.5 °C, equal to unit 40 register 3 in the same read | confirmed |
+| 51 | 254/255 | outdoor and averaged outdoor on the hot water module | capture 0 / 0 | the hot water module does not carry the outdoor sensor; reads 0 rather than the sentinel |
+| 30 | all | universal module | — | **unverified**: not fitted on this installation |
+
+The averaged outdoor temperature (unit 50 register 255) is the one the
+controller's heating curve is computed against, according to the Bösch
+WANDA integration's observation on the same controller family. That has not
+been re-checked on this installation.
+
+## Web interface datapoints (`web_client.py`)
+
+Not Modbus registers, but recorded here for the same reason: what is confirmed
+on the development installation and what is carried over from elsewhere.
+
+The protocol and every config ID come from
+[makerwolf/homeassistant-boesch](https://github.com/makerwolf/homeassistant-boesch),
+where they were read from a capture of the web UI of a Bösch WANDA (a Kermi
+heat pump on the same x-center controller) on firmware IFM 1.6.5.44 and
+1.6.5.94. The development installation was checked with a read-only probe on
+21 Dec 2026 (login, device list, `ReadValues` with `IgnoreErrors`; nothing
+written, update page not touched). The firmware version of that probe was not
+recorded.
+
+| Datapoint | Device | Probe reading | Status |
+| --- | --- | --- | --- |
+| Login, `XCenter` cookie, `Device/GetAllDevices` with `Address` = Modbus address | — | worked | confirmed |
+| `HeatingCircuit_HeatingWaterMode` | 50 | 0 | confirmed readable; 0 = curve per the Bösch source, consistent with the curve being in use |
+| `HeatingCircuit_FixedSetpointHeating` | 50 | 0.0 | confirmed readable |
+| `HeatingCircuit_HeatingCurve` | 50 | readable | confirmed readable; the point values were not recorded |
+| `HeatingCircuit_MixerPosition` | 50 | 61 % | confirmed |
+| `HeatingCircuit_MixerMode` / `ConfigMixingCircuit` / `RuntimeMixer` | 50 | locked at user level 10 | not read by the client |
+| `EcoODU_CurrentPowerInverter` (electrical power) | 40 | 0.97 kW | confirmed, at 0.01 kW resolution |
+| `EcoODU_CurrentOutputCapacity` (thermal power) | 40 | 4.65 kW | confirmed, at 0.01 kW resolution |
+| per-mode power (heating, hot water, cooling) | 40 | not probed | **unverified** |
+| `HeatingCircuit_FixedSetpointCooling`, `HeatingCircuit_CoolingCurve` | 50 | not probed | **unverified** |
+| `HP_Aussentemperatur_Saison` | 50 | not probed | **unverified**; on the Bösch unit this sits on the storage module |
+| `EcoIDU_ErrorSetpointHeating` | 50 | not probed | **unverified** |
+| `EcoODU_CompressorBlockState` | 40 | not probed | **unverified**, including the meaning of values 1–9 |
+| `EcoODU_Link_Druck_Flowmeter_Ladekreis` (pressure) | 40 | not probed | **unverified**; unit (bar) taken from the Bösch web UI's overview page |
+| `GlobalAlarmFlag` | controller | not probed | **unverified**, including 0–3 = none/info/warning/error |
+
+The x-change dynamic pro reports itself with `Rubin_*` well-known names in other
+sources (jr42/py-kermi-xcenter), where the WANDA uses `EcoODU_*`. The probe's
+power readings show the WANDA config IDs answer on this heat pump all the same;
+that the remaining heat pump IDs do too is assumed, not shown.
+
+Modbus truncates power to 0.1 kW (registers 104–111). The Bösch source measured
+Modbus at -3.5 % electrical and -1.1 % thermal against the web over ten
+minutes of heating; this has **not** been re-measured here.

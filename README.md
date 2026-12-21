@@ -22,6 +22,7 @@ from modbus_connection.tmodbus import ModbusConnection
 
 from kermi_xcenter_modbus import DEFAULT_UNIT_IDS, KermiXCenter
 
+
 async def main() -> None:
     connection = ModbusConnection(ModbusTcpParams(host="192.168.1.50", port=502))
     try:
@@ -38,6 +39,7 @@ async def main() -> None:
             print("Hot water:", xcenter.storage_hot_water.hot_water.temperature_actual)
     finally:
         await connection.close()
+
 
 asyncio.run(main())
 ```
@@ -150,6 +152,29 @@ raises rather than being silently clamped by the device.
 Values that cannot currently be read come back as `None` rather than a
 sentinel: an unfitted temperature input reports `0xD8F1` (-999.9 °C), which the
 library decodes to `None`.
+
+### The web interface (optional, read-only)
+
+`kermi_xcenter_modbus.web_client` reads what Modbus does not serve from the
+controller's web interface: heating mode (curve, fixed, off), fixed setpoints,
+heating and cooling curve points, mixer position, compressor block reason,
+system pressure, alarm level, and the power figures at 0.01 kW where Modbus
+truncates to 0.1 kW. It needs `aiohttp` (`pip install
+"kermi-xcenter-modbus[web]"`) and the web interface password.
+
+```python
+async with aiohttp.ClientSession() as session:
+    web = XCenterWeb(XCenterWebClient(session, "192.168.1.50", password))
+    reading = await web.async_update()
+    print(reading.heating_mode, reading.heating_curve, reading.electrical_power)
+```
+
+It only reads. It sends nothing but the login, the device list and value
+reads, refuses any other request, and refuses the firmware update page's
+datapoints. The protocol and datapoint IDs come from
+[makerwolf/homeassistant-boesch](https://github.com/makerwolf/homeassistant-boesch)
+(MIT); see [NOTICE.md](NOTICE.md) and, for what is confirmed on real hardware,
+[`docs/register-verification.md`](docs/register-verification.md).
 
 ## Testing and validation
 
