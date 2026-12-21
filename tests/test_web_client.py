@@ -390,3 +390,67 @@ def test_power_fields_match_the_modbus_component() -> None:
 
     modbus = set(PowerEfficiency.declared_fields)
     assert set(web_client.WebReading.POWER_FIELDS) <= modbus
+
+
+# -- v1.1: compressor block, pressure, COP -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (0, CompressorBlockState.NONE),
+        ("0", CompressorBlockState.NONE),
+        (0.0, CompressorBlockState.NONE),
+        (9, CompressorBlockState.LOW_FLOW),
+        ("LOW_FLOW", CompressorBlockState.LOW_FLOW),
+        ("ODU_Compressor_Block_None", CompressorBlockState.NONE),
+        (None, None),
+        ("NaN", None),
+        (12, None),
+        ("Lesen nicht erlaubt", None),
+    ],
+)
+def test_compressor_block_decoding(
+    raw: Any, expected: CompressorBlockState | None
+) -> None:
+    reading = XCenterWeb.decode({DP_COMPRESSOR_BLOCK_STATE: raw})
+    assert reading.compressor_block_state is expected
+
+
+def test_undecodable_enum_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
+    web_client._LOGGED_UNDECODABLE.clear()
+    with caplog.at_level("INFO", logger=web_client.__name__):
+        XCenterWeb.decode({DP_COMPRESSOR_BLOCK_STATE: 12})
+        XCenterWeb.decode({DP_COMPRESSOR_BLOCK_STATE: 13})
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 1
+    assert "CompressorBlockState value 12" in messages[0]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(1.4, 1.4), ("1.6", 1.6), (0, None), (0.0, None), ("0", None), ("NaN", None)],
+)
+def test_pressure_zero_is_no_reading(raw: Any, expected: float | None) -> None:
+    reading = XCenterWeb.decode({DP_CHARGING_CIRCUIT_PRESSURE: raw})
+    assert reading.charging_circuit_pressure == expected
+
+
+@pytest.mark.parametrize(
+    ("thermal", "electrical", "expected"),
+    [
+        (4.65, 0.97, 4.65 / 0.97),
+        (1.0, 0.2, 5.0),
+        (1.0, 0.19, None),
+        (0.0, 0.0, None),
+        ("NaN", 0.97, None),
+        (4.65, None, None),
+    ],
+)
+def test_cop_from_web_power(
+    thermal: Any, electrical: Any, expected: float | None
+) -> None:
+    reading = XCenterWeb.decode(
+        {DP_THERMAL_POWER: thermal, DP_ELECTRICAL_POWER: electrical}
+    )
+    assert reading.cop == (None if expected is None else pytest.approx(expected))

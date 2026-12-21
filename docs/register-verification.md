@@ -253,3 +253,49 @@ that the remaining heat pump IDs do too is assumed, not shown.
 Modbus truncates power to 0.1 kW (registers 104–111). The Bösch source measured
 Modbus at -3.5 % electrical and -1.1 % thermal against the web over ten
 minutes of heating; this has **not** been re-measured here.
+
+## v1.1: observed in Home Assistant on the development installation (21 Dec 2026)
+
+Read from the live Home Assistant running integration 0.2.0 with the web part
+on, 10:47–14:40, through two heating runs, one hot water run and standby.
+Nothing was written. The unit identifies as a Bösch WANDA 10 on the x-center.
+
+### Which storage module runs what
+
+| Register | Unit 50 | Unit 51 | Conclusion |
+| --- | --- | --- | --- |
+| 100 hot water actual | 0.0 °C | 48.0 °C | **confirmed**: unit 51 runs the tank, unit 50 none |
+| 101 hot water setpoint | 0.0 °C | 48.0 °C | as above |
+| 102 / 104 constant / one-shot setpoint | 48.0 / 50.0 | 48.0 / 50.0 | stored defaults on both, so they say nothing about use |
+| 151 heating circuit actual | 29.7 °C | 0.0 °C | **confirmed**: unit 50 runs the circuit, unit 51 none |
+| 150 heating circuit status | heating | off | as above |
+| 255 averaged outdoor temperature | 6.2 °C | 0.0 °C | unit 51 has no outdoor input; 0.0 there is not a reading |
+| 254 module outdoor temperature | 6.7 °C | 0.0 °C | as above |
+
+A block a module does not use reads exactly 0 °C. The integration now creates
+hot water entities only where register 100 reads non-zero and circuit entities
+only where register 151 does. On the Bösch "Hydrobox" in the makerwolf source
+one module (50) carries both; that layout follows the same rule but is
+**unverified** here.
+
+### Web datapoints
+
+| Datapoint | Observed | Status |
+| --- | --- | --- |
+| `HeatingCircuit_HeatingWaterMode` | 0 (curve) all day | **confirmed** |
+| `HeatingCircuit_HeatingCurve` | 35.9 / 34.8 / 33.7 / 32.6 / 31.4 / 30.1 / 28.7 / 27.2 / 25.0 °C at −20…+20 °C | **confirmed** (matches the web UI's curve shape; not compared point by point) |
+| `HeatingCircuit_MixerPosition` | 61–68 % | **confirmed** |
+| `HeatingCircuit_FixedSetpointHeating` | 0.0 | **confirmed readable** (curve mode, so unused) |
+| `HP_Aussentemperatur_Saison` | rose from 1.30 to 1.83 °C over four hours while the outdoor temperature was 6–7 °C | **confirmed readable**; a slow long-term average |
+| `EcoIDU_ErrorSetpointHeating` | 27.0 °C, constant | **readable**; its meaning (heating store setpoint while the heat pump is faulted) is **unverified**, no fault occurred |
+| `GlobalAlarmFlag` | 0 (none) | value 0 **confirmed**; 1–3 **unverified** |
+| `EcoODU_CompressorBlockState` | never decoded: the entity stayed unknown through compressor starts and stops | **unverified**. The controller sends no value the client decodes as 0–9. Integration 0.2.x did not log the raw value; from v1.1 it is logged once and shown in the diagnostics download |
+| `EcoODU_Link_Druck_Flowmeter_Ladekreis` | 0.0 all day | **unverified**; a filled system is never at 0 bar, so v1.1 treats 0 as no reading |
+| electrical / thermal power | not observed in Home Assistant (high-resolution option off) | probe values above stand |
+
+**Which outdoor temperature drives the heating curve.** At 14:40 the circuit
+setpoint (register 152) was 29.7 °C. The curve gives 29.76 °C at the averaged
+outdoor temperature of 6.2 °C (register 255), 29.6 °C at the current 6.7 °C,
+and 30.9 °C at the season value of 1.83 °C. So the curve follows the averaged
+outdoor temperature, not `HP_Aussentemperatur_Saison`, which only decides the
+season changeover. Inferred from one reading; **unverified** across a range.
