@@ -212,3 +212,44 @@ The averaged outdoor temperature (unit 50 register 255) is the one the
 controller's heating curve is computed against, according to the Bösch
 WANDA integration's observation on the same controller family. That has not
 been re-checked on this installation.
+
+## Web interface datapoints (`web_client.py`)
+
+Not Modbus registers, but recorded here for the same reason: what is confirmed
+on the development installation and what is carried over from elsewhere.
+
+The protocol and every config ID come from
+[makerwolf/homeassistant-boesch](https://github.com/makerwolf/homeassistant-boesch),
+where they were read from a capture of the web UI of a Bösch WANDA (a Kermi
+heat pump on the same x-center controller) on firmware IFM 1.6.5.44 and
+1.6.5.94. The development installation was checked with a read-only probe on
+21 Dec 2026 (login, device list, `ReadValues` with `IgnoreErrors`; nothing
+written, update page not touched). The firmware version of that probe was not
+recorded.
+
+| Datapoint | Device | Probe reading | Status |
+| --- | --- | --- | --- |
+| Login, `XCenter` cookie, `Device/GetAllDevices` with `Address` = Modbus address | — | worked | confirmed |
+| `HeatingCircuit_HeatingWaterMode` | 50 | 0 | confirmed readable; 0 = curve per the Bösch source, consistent with the curve being in use |
+| `HeatingCircuit_FixedSetpointHeating` | 50 | 0.0 | confirmed readable |
+| `HeatingCircuit_HeatingCurve` | 50 | readable | confirmed readable; the point values were not recorded |
+| `HeatingCircuit_MixerPosition` | 50 | 61 % | confirmed |
+| `HeatingCircuit_MixerMode` / `ConfigMixingCircuit` / `RuntimeMixer` | 50 | locked at user level 10 | not read by the client |
+| `EcoODU_CurrentPowerInverter` (electrical power) | 40 | 0.97 kW | confirmed, at 0.01 kW resolution |
+| `EcoODU_CurrentOutputCapacity` (thermal power) | 40 | 4.65 kW | confirmed, at 0.01 kW resolution |
+| per-mode power (heating, hot water, cooling) | 40 | not probed | **unverified** |
+| `HeatingCircuit_FixedSetpointCooling`, `HeatingCircuit_CoolingCurve` | 50 | not probed | **unverified** |
+| `HP_Aussentemperatur_Saison` | 50 | not probed | **unverified**; on the Bösch unit this sits on the storage module |
+| `EcoIDU_ErrorSetpointHeating` | 50 | not probed | **unverified** |
+| `EcoODU_CompressorBlockState` | 40 | not probed | **unverified**, including the meaning of values 1–9 |
+| `EcoODU_Link_Druck_Flowmeter_Ladekreis` (pressure) | 40 | not probed | **unverified**; unit (bar) taken from the Bösch web UI's overview page |
+| `GlobalAlarmFlag` | controller | not probed | **unverified**, including 0–3 = none/info/warning/error |
+
+The x-change dynamic pro reports itself with `Rubin_*` well-known names in other
+sources (jr42/py-kermi-xcenter), where the WANDA uses `EcoODU_*`. The probe's
+power readings show the WANDA config IDs answer on this heat pump all the same;
+that the remaining heat pump IDs do too is assumed, not shown.
+
+Modbus truncates power to 0.1 kW (registers 104–111). The Bösch source measured
+Modbus at -3.5 % electrical and -1.1 % thermal against the web over ten
+minutes of heating; this has **not** been re-measured here.
