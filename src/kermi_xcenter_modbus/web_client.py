@@ -348,15 +348,64 @@ def _number(value: Any) -> float | None:
     return None if math.isnan(number) or math.isinf(number) else number
 
 
+#: Enum types whose undecodable values have been logged, so each is logged once.
+_LOGGED_UNDECODABLE: set[str] = set()
+
+
 def _enum[E: IntEnum](value: Any, enum_type: type[E]) -> E | None:
+    """Decode an enum value sent as a number or as the member's name.
+
+    A value that is present but fits neither is logged once per enum type, with
+    the raw value, so an unexpected firmware encoding can be found in the log.
+    """
+    if value is None or value == "NaN":
+        return None
+    if isinstance(value, str) and not _is_numeric(value):
+        # A member name, alone or as the suffix of a well-known name. Members
+        # with value 0 are falsy, so look each candidate up explicitly.
+        text = value.strip().replace(" ", "_").upper()
+        for name in (text, text.rsplit("_", 1)[-1]):
+            if name in enum_type.__members__:
+                return enum_type.__members__[name]
+        _log_undecodable(enum_type, value)
+        return None
     number = _number(value)
-    if number is None or not number.is_integer():
-        return None
+    if number is not None and number.is_integer():
+        try:
+            return enum_type(int(number))
+        except ValueError:
+            pass
+    _log_undecodable(enum_type, value)
+    return None
+
+
+def _is_numeric(value: str) -> bool:
     try:
-        return enum_type(int(number))
+        float(value)
     except ValueError:
-        _LOGGER.debug("Unknown %s value %s", enum_type.__name__, number)
-        return None
+        return False
+    return True
+
+
+def _log_undecodable(enum_type: type[IntEnum], value: Any) -> None:
+    if enum_type.__name__ not in _LOGGED_UNDECODABLE:
+        _LOGGED_UNDECODABLE.add(enum_type.__name__)
+        _LOGGER.info(
+            "Cannot decode %s value %r from the web interface; "
+            "showing it as unknown (logged once)",
+            enum_type.__name__,
+            value,
+        )
+
+
+def _pressure(value: Any) -> float | None:
+    """Decode the system pressure; 0 bar means no reading, not an empty system.
+
+    A filled heating system is never at 0 bar, and a controller without the
+    flow meter's pressure input reports exactly 0.
+    """
+    number = _number(value)
+    return None if number is None or number <= 0 else number
 
 
 def _curve(value: Any) -> tuple[CurvePoint, ...] | None:
@@ -392,7 +441,11 @@ class WebReading:
 
     compressor_block_state: CompressorBlockState | None = None
     charging_circuit_pressure: float | None = None
-    """System pressure at the charging circuit's flow sensor, in bar."""
+    """System pressure at the charging circuit's flow sensor, in bar.
+
+    ``None`` when the controller reports 0 bar, which it does without a
+    pressure input.
+    """
 
     thermal_power: float | None = None
     thermal_power_heating: float | None = None
@@ -419,6 +472,22 @@ class WebReading:
         "electrical_power_hot_water",
         "electrical_power_cooling",
     )
+
+    #: Below this electrical power (kW) a COP is noise, so none is given.
+    COP_MIN_ELECTRICAL_POWER = 0.2
+
+    @property
+    def cop(self) -> float | None:
+        """Thermal over electrical power, from the two-decimal web values.
+
+        ``None`` while either is missing or the electrical power is below
+        :attr:`COP_MIN_ELECTRICAL_POWER`, where the ratio means nothing.
+        """
+        if self.thermal_power is None or self.electrical_power is None:
+            return None
+        if self.electrical_power < self.COP_MIN_ELECTRICAL_POWER:
+            return None
+        return self.thermal_power / self.electrical_power
 
     def curve_point(self, outdoor: float, *, cooling: bool = False) -> float | None:
         """Return the curve's flow setpoint at exactly *outdoor*, if it has one."""
@@ -525,7 +594,7 @@ class XCenterWeb:
             compressor_block_state=_enum(
                 raw.get(DP_COMPRESSOR_BLOCK_STATE), CompressorBlockState
             ),
-            charging_circuit_pressure=_number(raw.get(DP_CHARGING_CIRCUIT_PRESSURE)),
+            charging_circuit_pressure=_pressure(raw.get(DP_CHARGING_CIRCUIT_PRESSURE)),
             thermal_power=_number(raw.get(DP_THERMAL_POWER)),
             thermal_power_heating=_number(raw.get(DP_THERMAL_POWER_HEATING)),
             thermal_power_hot_water=_number(raw.get(DP_THERMAL_POWER_HOT_WATER)),
