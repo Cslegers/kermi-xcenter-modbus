@@ -172,3 +172,43 @@ pump run time in the web interface.
 
 Nothing is written to these registers, so a wrong scaling here would misreport a
 display value and nothing more.
+
+## Exposed as Home Assistant entities in v1 (21 Dec 2026)
+
+The integration's first analysis release adds read-only entities for storage
+module fields that had no entity of their own. The library change behind it is
+none: every register below was already read on every poll. What follows is
+how far each one is confirmed on the development installation.
+
+Two kinds of evidence are used. **Capture** is the register capture of this
+installation that the integration's tests are seeded from. **Live** is the
+integration's own climate and water heater entities on the same installation
+on 21 Dec 2026 around 09:44, which read the same registers through this
+library.
+
+| Unit | Register | Field | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| 50 | 150 | `heating_circuit.status` | capture 1 (Heizen); live `heating` while the heat pump state read `heating` | confirmed |
+| 51 | 150 | `heating_circuit.status` | capture 9 (Sicherheitszustand); live 0 (Aus) | decodes to documented members; meaning of 9 on an unused circuit not explained |
+| 50 | 151 | `heating_circuit.temperature_actual` | capture 460 = 46.0 °C; live 30.3 °C during heating | plausible flow temperature; not compared against the web interface |
+| 50 | 152 | `heating_circuit.setpoint` | capture 259 = 25.9 °C | **unverified**: not compared against the web interface's circuit setpoint |
+| 50/51 | 153 | `heating_circuit.operating_mode` | live `heating` (50) and `off` (51) agree with each circuit's status | confirmed |
+| 50/51 | 154 | `heating_circuit.operating_type` | capture 0 (Auto) on both | decodes; only one value seen |
+| 50/51 | 155 | `heating_circuit.energy_mode` | capture 2; live `normal` on both | confirmed |
+| 50/51 | 157 | `heating_circuit.season_selection` | capture 1 (50) and 0 (51); live `heat` (50) and `auto` (51) | confirmed |
+| 51 | 156, 158–161 | curve offset and thresholds of the hot water module's circuit | capture 0 and the documented defaults 180/160/220/200 | decode confirmed by the defaults; the circuit itself is unused |
+| 50/51 | 50/51 | `storage.cooling_temperature` / `cooling_setpoint` | capture 0 on both | **unverified**: the installation has no cooling store, so 0 says nothing |
+| 51 | 100 | `hot_water.temperature_actual` | capture 442 = 44.2 °C; live 48.4 °C | confirmed |
+| 51 | 101 | `hot_water.setpoint` | capture 480 = 48.0 °C, equal to the constant setpoint | confirmed while no one-shot charge runs; not seen during one |
+| 50/51 | 102 | `hot_water.constant_setpoint` | 480 = documented default 48 °C; live 48 | confirmed |
+| 50/51 | 103 | `hot_water.boost_active` | capture 0; live `performance` (no charge) | **unverified** for the "on" state: no one-shot charge was observed |
+| 50/51 | 104 | `hot_water.boost_setpoint` | 500 = documented default 50 °C | confirmed |
+| 50/51 | 200–203 | external heat generator state and mode | capture 0 on all four | **unverified**: no external heat generator is fitted, so only 0 has been seen |
+| 50 | 254 | `sensors.outdoor_temperature` | capture 215 = 21.5 °C, equal to unit 40 register 3 in the same read | confirmed |
+| 51 | 254/255 | outdoor and averaged outdoor on the hot water module | capture 0 / 0 | the hot water module does not carry the outdoor sensor; reads 0 rather than the sentinel |
+| 30 | all | universal module | — | **unverified**: not fitted on this installation |
+
+The averaged outdoor temperature (unit 50 register 255) is the one the
+controller's heating curve is computed against, according to the Bösch
+WANDA integration's observation on the same controller family. That has not
+been re-checked on this installation.
