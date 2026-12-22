@@ -37,9 +37,9 @@ controller. Taken from its `web_client.py` and `CLAUDE.md`:
 - the value mappings of the heating mode, the compressor block state and the
   global alarm flag.
 
-The client in this library is read-only and was written for it; it has no
-write path, refuses every endpoint but the three reads, and refuses the update
-page's datapoints. Used under the MIT License:
+The client in this library was written for it. It is read-only unless writing is
+switched on, and then changes only the settings listed in `web_controls.py`; it
+refuses every other endpoint, and the update page's datapoints. Used under the MIT License:
 
 ```
 MIT License
@@ -64,6 +64,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Datapoint discovery
+
+The endpoint that lists a device type's datapoints, its field names and the
+limit of 40 datapoints per read were learned from
+[basmatiactivist/kermi-xcenter-ha](https://github.com/basmatiactivist/kermi-xcenter-ha)
+(MIT License), and the idea of matching datapoints by well-known name from
+[jr42/py-kermi-xcenter](https://github.com/jr42/py-kermi-xcenter) (Apache
+License 2.0). No code was copied from either.
 
 ## Home Assistant
 
@@ -94,3 +103,35 @@ derived from Kermi's own documentation rather than from them:
 - [jr42/py-kermi-xcenter](https://github.com/jr42/py-kermi-xcenter) — Python, Modbus and HTTP
 - [openHAB Kermi binding](https://www.openhab.org/addons/bindings/modbus.kermi/) — Java
 - [m-zenker/kermi-ha-bridge](https://github.com/m-zenker/kermi-ha-bridge) — AppDaemon, local HTTP API
+
+## tinkerius/kermixcenter-haintegration
+
+`src/kermi_xcenter_modbus/web_controls.py` and the write path in
+`web_client.py` follow the write format documented in `docs/api.md` of
+[tinkerius/kermixcenter-haintegration](https://github.com/tinkerius/kermixcenter-haintegration):
+sending back the datapoint's own `$type`, and that the access level alone does not
+tell a setting from a status value. Used under the MIT License:
+
+```
+MIT License
+
+Copyright (c) 2026 tinkerius
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

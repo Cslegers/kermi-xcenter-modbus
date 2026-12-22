@@ -299,3 +299,23 @@ outdoor temperature of 6.2 °C (register 255), 29.6 °C at the current 6.7 °C,
 and 30.9 °C at the season value of 1.83 °C. So the curve follows the averaged
 outdoor temperature, not `HP_Aussentemperatur_Saison`, which only decides the
 season changeover. Inferred from one reading; **unverified** across a range.
+
+## Web discovery on the development installation (22 Dec 2026)
+
+Listed by `script/web_discover.py`, run once in the evening with the heat pump in
+standby. Read-only.
+
+- **The heat pump is an x-change dynamic pro**: it reports `Rubin_*` names,
+  firmware 3.8.4, on x-center 1.6.5.44. This **corrects** the note above that the
+  unit identifies as a Bösch WANDA 10.
+- `EcoODU_CompressorBlockState` and `EcoODU_Link_Druck_Flowmeter_Ladekreis` are
+  **not listed**: they belong to the WANDA. The block reasons are separate flags
+  here. All were clear except "geringe EQ Temperatur (Kühlen)", with cooling not
+  allowed, so flags for cooling are not taken as a block. No heating flag has
+  been seen set: **unverified**.
+- `HeatingCircuit_HeatingCurve` and `CoolingCurve` are not listed either, yet
+  they read fine. Not being listed does not prove a datapoint is missing.
+- A fresh water station (type 104, address 1) is on the web interface only. Its
+  heat meter read 7745 kWh, and unfitted inputs read -3276.7 °C.
+- `DH_SmartGridState` read 2 with both inputs off. The meaning of the other
+  values comes from two other projects: **unverified**.
