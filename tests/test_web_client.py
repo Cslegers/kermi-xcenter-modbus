@@ -43,7 +43,7 @@ from kermi_xcenter_modbus.web_client import (
     XCenterWeb,
     XCenterWebClient,
 )
-from kermi_xcenter_modbus.web_controls import WEB_CONTROLS
+from kermi_xcenter_modbus.web_controls import WEB_CONTROLS, ControlKind
 from kermi_xcenter_modbus.web_extras import BLOCK_FLAGS
 
 PASSWORD = "pw-test"
@@ -186,6 +186,7 @@ class FakeController:
         self.valid_cookies: set[str] = set()
         self.calls: list[tuple[str, str, Any, dict[str, str]]] = []
         self.types: dict[str, str] = {}
+        self.self_clearing: set[str] = set()
         self.user_level: Any = 20
         self.level_failures = 0
         self.write_error: str | None = None
@@ -253,7 +254,9 @@ class FakeController:
                 key = (item["DeviceId"], item["DatapointConfigId"])
                 assert item["$type"] == self.types[key[1]]
                 if not self.ignores_writes:
-                    self.values[key] = item["Value"]
+                    self.values[key] = (
+                        False if key[1] in self.self_clearing else item["Value"]
+                    )
             return FakeResponse({"StatusCode": 0, "ResponseData": None})
         if path == f"Statistic/GetStatisticEx/{NULL_DEVICE_ID}":
             return FakeResponse(
@@ -920,18 +923,48 @@ CONTROL_VALUES = {
     "heating_mode": 0,
     "offset_eco": -2.0,
     "offset_comfort": 2.0,
+    "offset_normal": 0.0,
+    "offset_custom": -5.0,
+    "cooling_offset_eco": 2.0,
+    "cooling_offset_normal": 0.0,
+    "cooling_offset_comfort": -2.0,
+    "cooling_offset_custom": 5.0,
+    "fixed_heating_setpoint": 0.0,
+    "fixed_cooling_setpoint": 20.0,
+    "heating_enabled": True,
+    "cooling_enabled": True,
+    "hot_water_enabled": True,
+    "heating_fault_setpoint": 27.0,
+    "hot_water_fault_setpoint": 35.0,
+    "heating_generator_comfort": False,
+    "hot_water_generator_comfort": False,
+    "heating_generator_on_fault": True,
+    "hot_water_generator_on_fault": True,
+    "heating_generator_pv": True,
+    "hot_water_generator_pv": True,
+    "heating_generator_pv_setpoint": 60.0,
+    "hot_water_generator_pv_setpoint": 60.0,
+    "pv_modulation": True,
+    "pv_turn_on_power": 2500.0,
+    "circulation_hysteresis": 3.0,
+    "tapping_support": 1,
+    "storage_layering": 1,
+    "alarm_reset": False,
+    "warning_reset": False,
 }
 CONTROLS = {control.key: control for control in WEB_CONTROLS}
 MODULE_IDS = {
     "controller": NULL_DEVICE_ID,
     "heat_pump": HEAT_PUMP_ID,
     "storage_heating": CIRCUIT_ID,
+    "storage_hot_water": "id-51",
     "fresh_water": FRESH_WATER_ID,
 }
 MODULE_TYPES = {
     "controller": 0,
     "heat_pump": 97,
     "storage_heating": 95,
+    "storage_hot_water": 95,
     "fresh_water": 104,
 }
 
@@ -1028,6 +1061,13 @@ async def test_controls_above_the_access_level_are_left_out(
         ("heating_mode", 2, 2),
         ("offset_eco", -3.5, -3.5),
         ("offset_comfort", 0, 0.0),
+        ("cooling_offset_custom", 1, 1.0),
+        ("hot_water_enabled", False, False),
+        ("hot_water_generator_pv", False, False),
+        ("heating_generator_pv", False, False),
+        ("heating_generator_pv_setpoint", 45, 45.0),
+        ("pv_turn_on_power", 1840, 1800.0),
+        ("tapping_support", 0, 0),
     ],
 )
 async def test_each_control_is_written_with_its_type(
@@ -1065,6 +1105,13 @@ async def test_each_control_is_written_with_its_type(
         ("circulation_mode", 2),
         ("heating_mode", 3),
         ("offset_eco", -11),
+        ("fixed_heating_setpoint", 0),
+        ("fixed_heating_setpoint", 56),
+        ("fixed_cooling_setpoint", 14),
+        ("heating_generator_pv_setpoint", 61),
+        ("pv_turn_on_power", 0),
+        ("circulation_hysteresis", 0),
+        ("tapping_support", 2),
     ],
 )
 async def test_values_outside_the_limits_are_never_sent(
@@ -1150,3 +1197,24 @@ async def test_without_an_access_level_only_the_controls_are_missing(
         reading = await writer.async_update()
     assert reading.controls == {}
     assert reading.extra
+
+
+@pytest.mark.parametrize("clears_itself", [True, False])
+async def test_a_reset_is_never_left_on(
+    controllable: FakeController, writer: XCenterWeb, *, clears_itself: bool
+) -> None:
+    await writer.async_update()
+    if clears_itself:
+        controllable.self_clearing.add(CONTROLS["alarm_reset"].config_id)
+    await writer.async_write_control("alarm_reset", True)
+    sent = [values[0]["Value"] for values in _writes(controllable)]
+    assert sent == ([True] if clears_itself else [True, False])
+    assert (await writer.async_update()).controls["alarm_reset"] is False
+
+
+def test_control_keys_are_unique_and_numbers_have_limits() -> None:
+    assert len(CONTROLS) == len(WEB_CONTROLS)
+    for control in WEB_CONTROLS:
+        if control.kind is ControlKind.NUMBER:
+            assert control.minimum < control.maximum
+            assert control.step > 0

@@ -66,6 +66,9 @@ class OperatingType(IntEnum):
     The manufacturer's table labels value 1 as ``Heizen`` for the storage
     system module and ``Aus`` for the universal module. The member name follows
     the storage module; on a universal module read it as "not automatic".
+
+    The web interface calls value 1 ``Off`` on the storage module too (x-center
+    1.6.5.44), so expect it to stop the circuit. Not tried on hardware.
     """
 
     AUTO = 0  # Auto

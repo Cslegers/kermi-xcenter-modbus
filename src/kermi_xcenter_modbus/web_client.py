@@ -1058,6 +1058,9 @@ class XCenterWeb:
         if key == "heating_mode" and wanted == HeatingMode.FIXED:
             await self._async_check_fixed_setpoint(device_id)
         await self._client.async_write_control(device_id, control, wanted)
+        if control.momentary:
+            await self._async_release(device_id, control)
+            return
         for delay in _CONFIRM_DELAYS:
             await asyncio.sleep(delay)
             read = await self._client.async_read_values(device_id, [control.config_id])
@@ -1065,6 +1068,25 @@ class XCenterWeb:
             if now is not None and math.isclose(now, wanted, abs_tol=0.01):
                 return
         raise WebError(f"{key} was sent but the controller still reports {now}")
+
+    async def _async_release(self, device_id: str, control: WebControl) -> None:
+        """Clear a trigger the controller does not clear itself.
+
+        A reset left on could clear every later alarm before anyone sees it.
+        """
+        for delay in _CONFIRM_DELAYS:
+            await asyncio.sleep(delay)
+            try:
+                read = await self._client.async_read_values(
+                    device_id, [control.config_id]
+                )
+            except WebAuthError:
+                raise
+            except WebError:
+                continue
+            if any(_control(item, control) is False for item in read.values()):
+                return
+        await self._client.async_write_control(device_id, control, False)
 
     async def _async_check_fixed_setpoint(self, device_id: str) -> None:
         """Refuse the fixed mode without a setpoint: it would stop the heating."""

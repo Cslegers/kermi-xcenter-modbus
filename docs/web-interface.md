@@ -40,6 +40,9 @@ Tried on the development installation on 22 Dec 2026 with the minimum circulatio
 temperature (35, 36 and back to 35 °C): taken and reported at once. The other
 settings use the same request but have not been written there yet.
 
+Settings that trigger something, such as the alarm reset, are switched off again
+after a few seconds if the controller has not done so. Whether it does is not known.
+
 Turning scenes on and off is left out: the web interface does it by sending the scene's settings back.
 
 ## Statistics
