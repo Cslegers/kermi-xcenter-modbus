@@ -1311,6 +1311,27 @@ async def test_unused_values_are_offered_but_not_read(
     assert "dp-b12 - heißgastemperatur" not in read
 
 
+async def test_the_fresh_water_station_can_be_left_alone(
+    controllable: FakeController,
+) -> None:
+    web = XCenterWeb(
+        XCenterWebClient(controllable, HOST, PASSWORD, allow_writes=True),  # type: ignore[arg-type]
+        read_station=False,
+    )
+    for _ in range(3):
+        reading = await web.async_update()
+    station = {key for key, item in CONTROLS.items() if item.module == "fresh_water"}
+    assert set(reading.controls) == set(CONTROLS) - station
+    assert not any(key.startswith("fresh_water") for key in reading.extra)
+    assert reading.extra["compressor_starts"] == 2689
+    with pytest.raises(WebError):
+        await web.async_write_control("fresh_water_setpoint", 47)
+    listed = {device.device_id: device for device in await web.async_discover()}
+    assert listed[FRESH_WATER_ID].datapoints
+    assert not listed[FRESH_WATER_ID].values
+    assert FRESH_WATER_ID not in _devices_read(controllable)
+
+
 def test_control_keys_are_unique_and_numbers_have_limits() -> None:
     assert len(CONTROLS) == len(WEB_CONTROLS)
     for control in WEB_CONTROLS:

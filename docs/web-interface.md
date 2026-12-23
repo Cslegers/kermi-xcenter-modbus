@@ -64,7 +64,10 @@ On the development installation the controller reported its outdoor sensor as
 offline about 25 times in nine hours, and gave no values for the fresh water
 station in about one reading in twelve, once every listed value was read every
 30 seconds. Its alarm history shows no such alarm in the six months before. The
-three basic requests alone ran for 35 hours without one. Which of the extra
-requests is to blame is not known. `XCenterWeb` therefore takes an interval for
-the extra values and one for the fresh water station, and can leave out values
-nobody uses.
+three basic requests alone ran for 35 hours without one.
+
+Read every 10 minutes instead, the station answered every time, and there were
+4 alarms in 11 hours. Each was seen within about a minute after a reading of the
+station, so that is most likely what causes them. `XCenterWeb` therefore takes
+an interval for the extra values and one for the fresh water station, can leave
+out values nobody uses, and with `read_station=False` leaves the station alone.

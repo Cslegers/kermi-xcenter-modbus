@@ -874,6 +874,9 @@ class XCenterWeb:
     seconds. Each device is then read only that often, no more than one of them
     per update after the first, and a value that fails to come is kept for
     :data:`_KEEP_INTERVALS` intervals. Without them everything is read every time.
+
+    Even once every ten minutes, reading the fresh water station was followed by
+    such an alarm now and then. With *read_station* off nothing is read from it.
     """
 
     def __init__(
@@ -885,6 +888,7 @@ class XCenterWeb:
         hot_water_address: int = 51,
         extra_interval: float = 0,
         station_interval: float | None = None,
+        read_station: bool = True,
     ) -> None:
         """Read through *client* for the modules at the given Modbus addresses."""
         self.skip_extras: Collection[str] = ()
@@ -895,6 +899,7 @@ class XCenterWeb:
         self._station_interval = (
             extra_interval if station_interval is None else station_interval
         )
+        self._read_station = read_station
         self._read_at: dict[str, float] = {}
         self._raw: dict[tuple[str, str], tuple[Any, float]] = {}
         self._good: dict[str, tuple[Any, float]] = {}
@@ -958,7 +963,12 @@ class XCenterWeb:
             "storage_hot_water": ids.get(self._hot_water_address),
             "controller": NULL_DEVICE_ID,
             "fresh_water": next(
-                (key for key, kind in types.items() if kind == FRESH_WATER_TYPE), None
+                (
+                    key
+                    for key, kind in types.items()
+                    if kind == FRESH_WATER_TYPE and self._read_station
+                ),
+                None,
             ),
         }
         level: int | None = None
@@ -1259,6 +1269,7 @@ class XCenterWeb:
                     datapoint.config_id
                     for datapoint in by_type.get(device_type, ())
                     if datapoint.readable
+                    and (self._read_station or device_type != FRESH_WATER_TYPE)
                 ]
                 for start in range(0, len(ids), _READ_CHUNK):
                     values.update(
