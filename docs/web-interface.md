@@ -57,3 +57,14 @@ over three years on this unit. The current hour is not final.
 
 `System/*` (write, restore, execute command, network, restart), `User/*` changes,
 `Device/*` changes, licences, and the software update page.
+
+## How much to read
+
+On the development installation the controller reported its outdoor sensor as
+offline about 25 times in nine hours, and gave no values for the fresh water
+station in about one reading in twelve, once every listed value was read every
+30 seconds. Its alarm history shows no such alarm in the six months before. The
+three basic requests alone ran for 35 hours without one. Which of the extra
+requests is to blame is not known. `XCenterWeb` therefore takes an interval for
+the extra values and one for the fresh water station, and can leave out values
+nobody uses.

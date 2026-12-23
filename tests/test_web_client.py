@@ -1212,6 +1212,105 @@ async def test_a_reset_is_never_left_on(
     assert (await writer.async_update()).controls["alarm_reset"] is False
 
 
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Let a test set the time the reading intervals go by."""
+    now = [1000.0]
+    monkeypatch.setattr(web_client.time, "monotonic", lambda: now[0])
+    return now
+
+
+def _spaced(controller: FakeController) -> XCenterWeb:
+    return XCenterWeb(
+        XCenterWebClient(controller, HOST, PASSWORD, allow_writes=True),  # type: ignore[arg-type]
+        extra_interval=300,
+        station_interval=600,
+    )
+
+
+def _devices_read(controller: FakeController) -> list[str]:
+    """Return which device each read since the last call was for."""
+    read = [
+        payload["DatapointValues"][0]["DeviceId"]
+        for _, path, payload, _ in controller.calls
+        if "ReadValues" in path
+    ]
+    controller.calls.clear()
+    return read
+
+
+BASE_READS = [CIRCUIT_ID, HEAT_PUMP_ID, NULL_DEVICE_ID]
+
+
+async def test_extra_values_are_read_seldom_and_one_device_at_a_time(
+    controllable: FakeController, clock: list[float]
+) -> None:
+    web = _spaced(controllable)
+    first = await web.async_update()
+    assert FRESH_WATER_ID in _devices_read(controllable)
+    extras: list[tuple[float, str]] = []
+    for _ in range(40):  # 20 minutes
+        clock[0] += 30
+        reading = await web.async_update()
+        read = _devices_read(controllable)
+        assert read[:3] == BASE_READS
+        assert len(set(read[3:])) <= 1
+        extras += [(clock[0], device_id) for device_id in dict.fromkeys(read[3:])]
+        assert (reading.extra, reading.controls) == (first.extra, first.controls)
+    station = [at for at, device_id in extras if device_id == FRESH_WATER_ID]
+    pump = [at for at, device_id in extras if device_id == HEAT_PUMP_ID]
+    assert len(station) == 1 + (station[-1] - station[0] >= 600)
+    assert 3 <= len(pump) <= 4
+    assert all(b - a >= 300 for a, b in zip(pump, pump[1:], strict=False))
+
+
+@pytest.mark.parametrize("answer", ["NaN", None])
+async def test_a_failed_reading_keeps_the_last_value_for_a_while(
+    controllable: FakeController, clock: list[float], answer: str | None
+) -> None:
+    web = _spaced(controllable)
+    await web.async_update()
+    config_id = CONTROLS["fresh_water_setpoint"].config_id
+    controllable.values[(FRESH_WATER_ID, config_id)] = answer
+    before = CONTROL_VALUES["fresh_water_setpoint"]
+    for minutes, expected in ((11, before), (11, before), (11, None)):
+        clock[0] += minutes * 60
+        for _ in range(5):  # one device each
+            reading = await web.async_update()
+        assert reading.controls["fresh_water_setpoint"] == expected
+
+
+async def test_a_written_value_shows_without_waiting_for_the_next_reading(
+    controllable: FakeController, clock: list[float]
+) -> None:
+    web = _spaced(controllable)
+    await web.async_update()
+    await web.async_write_control("fresh_water_setpoint", 47)
+    controllable.calls.clear()
+    clock[0] += 1
+    assert (await web.async_update()).controls["fresh_water_setpoint"] == 47
+    assert _devices_read(controllable) == BASE_READS
+
+
+async def test_unused_values_are_offered_but_not_read(
+    controllable: FakeController, writer: XCenterWeb
+) -> None:
+    writer.skip_extras = {"hot_gas_temperature"}
+    writer.skip_controls = {"heating_mode", "alarm_reset"}
+    reading = await writer.async_update()
+    assert reading.extra["hot_gas_temperature"] is None
+    assert reading.extra["low_pressure"] == 7.17
+    assert reading.controls["heating_mode"] is None
+    read = {
+        item["DatapointConfigId"]
+        for _, path, payload, _ in controllable.calls
+        if "ReadValues" in path
+        for item in payload["DatapointValues"]
+    }
+    assert CONTROLS["alarm_reset"].config_id not in read
+    assert "dp-b12 - heißgastemperatur" not in read
+
+
 def test_control_keys_are_unique_and_numbers_have_limits() -> None:
     assert len(CONTROLS) == len(WEB_CONTROLS)
     for control in WEB_CONTROLS:

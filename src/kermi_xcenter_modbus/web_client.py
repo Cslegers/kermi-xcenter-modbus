@@ -33,10 +33,12 @@ import asyncio
 import logging
 import math
 import re
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import IntEnum
+from functools import partial
 from typing import Any
 
 import aiohttp
@@ -822,6 +824,8 @@ _CONTROLLER_DATAPOINTS = (DP_GLOBAL_ALARM,)
 
 #: How often listing the datapoints is tried before doing without them.
 _LISTING_ATTEMPTS = 3
+#: For how many intervals a value is kept when reading it again fails.
+_KEEP_INTERVALS = 3
 
 
 @dataclass(frozen=True)
@@ -836,17 +840,21 @@ class _Resolved:
     controls: tuple[tuple[WebControl, str], ...] = ()
     """Each control on offer, with its device."""
 
-    def reads(self) -> dict[str, list[str]]:
+    def reads(
+        self, skip_extras: Collection[str] = (), skip_controls: Collection[str] = ()
+    ) -> dict[str, list[str]]:
         """Return the config IDs to read, by device."""
         reads: dict[str, list[str]] = {}
-        for _, device_id, config_id in self.extras:
-            reads.setdefault(device_id, []).append(config_id)
+        for extra, device_id, config_id in self.extras:
+            if extra.key not in skip_extras:
+                reads.setdefault(device_id, []).append(config_id)
         if self.block_flags:
             reads.setdefault(self.heat_pump_id, []).extend(
                 config_id for _, config_id in self.block_flags
             )
         for control, device_id in self.controls:
-            reads.setdefault(device_id, []).append(control.config_id)
+            if control.key not in skip_controls:
+                reads.setdefault(device_id, []).append(control.config_id)
         return {key: list(dict.fromkeys(ids)) for key, ids in reads.items()}
 
 
@@ -858,6 +866,14 @@ class XCenterWeb:
     circuit, the heat pump and the controller itself. On top of those it reads
     the :data:`~.web_extras.WEB_EXTRAS` this controller lists. Failing to list or
     read them costs only those values.
+
+    Reading those extra values and the settings on every update appears to be too
+    much for the controller: on the development installation it lost its outdoor
+    sensor and its fresh water station for moments at a time. So give
+    *extra_interval*, and *station_interval* for the fresh water station, in
+    seconds. Each device is then read only that often, no more than one of them
+    per update after the first, and a value that fails to come is kept for
+    :data:`_KEEP_INTERVALS` intervals. Without them everything is read every time.
     """
 
     def __init__(
@@ -867,8 +883,21 @@ class XCenterWeb:
         heat_pump_address: int = 40,
         circuit_address: int = 50,
         hot_water_address: int = 51,
+        extra_interval: float = 0,
+        station_interval: float | None = None,
     ) -> None:
         """Read through *client* for the modules at the given Modbus addresses."""
+        self.skip_extras: Collection[str] = ()
+        """Keys of extra values not worth reading, because nobody uses them."""
+        self.skip_controls: Collection[str] = ()
+        """Keys of settings whose current value is not worth reading."""
+        self._extra_interval = extra_interval
+        self._station_interval = (
+            extra_interval if station_interval is None else station_interval
+        )
+        self._read_at: dict[str, float] = {}
+        self._raw: dict[tuple[str, str], tuple[Any, float]] = {}
+        self._good: dict[str, tuple[Any, float]] = {}
         self._client = client
         self._heat_pump_address = heat_pump_address
         self._circuit_address = circuit_address
@@ -996,35 +1025,37 @@ class XCenterWeb:
         return self._resolved
 
     async def _async_add(self, reading: WebReading, resolved: _Resolved) -> WebReading:
-        """Read the extra values and add them to *reading*."""
-        values: dict[tuple[str, str], Any] = {}
-        for device_id, config_ids in resolved.reads().items():
-            try:
-                for start in range(0, len(config_ids), _READ_CHUNK):
-                    read = await self._client.async_read_values(
-                        device_id, config_ids[start : start + _READ_CHUNK]
-                    )
-                    values.update(
-                        {(device_id, key.lower()): value for key, value in read.items()}
-                    )
-            except WebAuthError:
-                raise
-            except WebError as err:
-                _LOGGER.debug("Cannot read the extra web values: %s", err)
+        """Read the extra values that are due and add all of them to *reading*."""
+        reads = resolved.reads(self.skip_extras, self.skip_controls)
+        for device_id in self._due(reads):
+            await self._async_read_extra(device_id, reads[device_id])
         extra = {
-            item.key: _extra(values.get((device_id, config_id.lower())), item.kind)
+            item.key: self._last(
+                f"extra {item.key}",
+                device_id,
+                config_id,
+                partial(_extra, kind=item.kind),
+            )
             for item, device_id, config_id in resolved.extras
         }
         controls = {
-            control.key: _control(
-                values.get((device_id, control.config_id.lower())), control
+            control.key: self._last(
+                f"control {control.key}",
+                device_id,
+                control.config_id,
+                partial(_control, control=control),
             )
             for control, device_id in resolved.controls
         }
         block = reading.compressor_block_state
         if block is None and resolved.block_flags:
             flags = [
-                (reason, _flag(values.get((resolved.heat_pump_id, config_id.lower()))))
+                (
+                    reason,
+                    self._last(
+                        f"block {reason.name}", resolved.heat_pump_id, config_id, _flag
+                    ),
+                )
                 for reason, config_id in resolved.block_flags
             ]
             if any(is_set is not None for _, is_set in flags):
@@ -1035,6 +1066,70 @@ class XCenterWeb:
         return replace(
             reading, extra=extra, controls=controls, compressor_block_state=block
         )
+
+    def _interval(self, device_id: str) -> float:
+        """Return how many seconds to leave between reads of a device's extras."""
+        station = any(
+            str(device.get("DeviceId")) == device_id
+            and _integer(device.get("DeviceType")) == FRESH_WATER_TYPE
+            for device in self._devices
+        )
+        return self._station_interval if station else self._extra_interval
+
+    def _due(self, device_ids: Iterable[str]) -> list[str]:
+        """Return the devices to read now: all at first, then one at a time."""
+        now = time.monotonic()
+        overdue = {
+            device_id: now - self._read_at[device_id] - self._interval(device_id)
+            for device_id in device_ids
+            if device_id in self._read_at
+        }
+        new = [device_id for device_id in device_ids if device_id not in overdue]
+        always = [key for key in overdue if not self._interval(key)]
+        spaced = [
+            key
+            for key, by in sorted(overdue.items(), key=lambda item: -item[1])
+            if by >= 0 and key not in always
+        ]
+        return new + always + ([] if new else spaced[:1])
+
+    async def _async_read_extra(self, device_id: str, config_ids: list[str]) -> None:
+        """Read values of one device and remember those that came."""
+        self._read_at[device_id] = time.monotonic()
+        try:
+            for start in range(0, len(config_ids), _READ_CHUNK):
+                self._remember(
+                    device_id,
+                    await self._client.async_read_values(
+                        device_id, config_ids[start : start + _READ_CHUNK]
+                    ),
+                )
+        except WebAuthError:
+            raise
+        except WebError as err:
+            _LOGGER.debug("Cannot read the extra web values: %s", err)
+
+    def _remember(self, device_id: str, read: Mapping[str, Any]) -> None:
+        now = time.monotonic()
+        for config_id, value in read.items():
+            self._raw[(device_id, config_id.lower())] = (value, now)
+
+    def _last(
+        self, slot: str, device_id: str, config_id: str, decode: Callable[[Any], Any]
+    ) -> Any:
+        """Return a value as last read, or None if there is none or it is too old.
+
+        A read that brings no usable value leaves the previous one in place for a
+        while: the controller now and then answers without values.
+        """
+        raw, read_at = self._raw.get((device_id, config_id.lower()), (None, 0.0))
+        if (value := decode(raw)) is not None:
+            self._good[slot] = (value, read_at)
+        value, read_at = self._good.get(slot, (None, 0.0))
+        if read_at >= self._read_at.get(device_id, 0.0):
+            return value
+        age = time.monotonic() - read_at
+        return value if age <= _KEEP_INTERVALS * self._interval(device_id) else None
 
     async def async_write_control(self, key: str, value: bool | float) -> None:
         """Change a setting that :attr:`WebReading.controls` offers, and check it.
@@ -1064,6 +1159,7 @@ class XCenterWeb:
         for delay in _CONFIRM_DELAYS:
             await asyncio.sleep(delay)
             read = await self._client.async_read_values(device_id, [control.config_id])
+            self._remember(device_id, read)
             now = next((_control(item, control) for item in read.values()), None)
             if now is not None and math.isclose(now, wanted, abs_tol=0.01):
                 return
@@ -1084,9 +1180,11 @@ class XCenterWeb:
                 raise
             except WebError:
                 continue
+            self._remember(device_id, read)
             if any(_control(item, control) is False for item in read.values()):
                 return
         await self._client.async_write_control(device_id, control, False)
+        self._remember(device_id, {control.config_id: False})
 
     async def _async_check_fixed_setpoint(self, device_id: str) -> None:
         """Refuse the fixed mode without a setpoint: it would stop the heating."""
