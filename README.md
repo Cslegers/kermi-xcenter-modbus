@@ -153,7 +153,7 @@ Values that cannot currently be read come back as `None` rather than a
 sentinel: an unfitted temperature input reports `0xD8F1` (-999.9 °C), which the
 library decodes to `None`.
 
-### The web interface (optional, read-only)
+### The web interface (optional)
 
 `kermi_xcenter_modbus.web_client` reads what Modbus does not serve from the
 controller's web interface: heating mode (curve, fixed, off), fixed setpoints,
@@ -166,12 +166,16 @@ truncates to 0.1 kW. It needs `aiohttp` (`pip install
 async with aiohttp.ClientSession() as session:
     web = XCenterWeb(XCenterWebClient(session, "192.168.1.50", password))
     reading = await web.async_update()
+    devices = await web.async_discover()  # every datapoint this controller has
     print(reading.heating_mode, reading.heating_curve, reading.electrical_power)
 ```
 
-It only reads. It sends nothing but the login, the device list and value
-reads, refuses any other request, and refuses the firmware update page's
-datapoints. The protocol and datapoint IDs come from
+It only reads, unless created with `XCenterWebClient(..., allow_writes=True)`.
+Then `await web.async_write_control("whisper_mode", True)` changes one of the
+settings listed in `web_controls.py`, within its limits, and reads it back;
+`reading.controls` holds those this installation offers. Every other request is
+refused, and so are the firmware update page's datapoints. What the interface
+offers is described in [`docs/web-interface.md`](docs/web-interface.md). The protocol and datapoint IDs come from
 [makerwolf/homeassistant-boesch](https://github.com/makerwolf/homeassistant-boesch)
 (MIT); see [NOTICE.md](NOTICE.md) and, for what is confirmed on real hardware,
 [`docs/register-verification.md`](docs/register-verification.md).
